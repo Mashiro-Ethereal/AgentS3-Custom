@@ -135,6 +135,7 @@ class ComparativeJudge:
         )
 
         response = call_llm_formatted(self.judge_agent, [], messages=messages)
+
         answer, thoughts = split_thinking_response(response)
 
         try:

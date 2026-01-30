@@ -103,7 +103,7 @@ def set_cell_values(new_cell_values: dict[str, str], app_name: str = "Untitled 1
 
     # Clean up previous TCP connections.
     subprocess.run(
-        'echo \"osworld-public-evaluation\" | sudo -S ss --kill --tcp state TIME-WAIT sport = :2002',
+        'echo \"password\" | sudo -S ss --kill --tcp state TIME-WAIT sport = :2002',
         shell=True,
         check=True,
         text=True,
@@ -430,7 +430,7 @@ class OSWorldACI(ACI):
             "    import pyperclip\n"
             "except ImportError:\n"
             "    import subprocess\n"
-            "    subprocess.run('echo \"osworld-public-evaluation\" | sudo -S apt-get install -y xclip xsel', shell=True, check=True)\n"
+            "    subprocess.run('echo \"password\" | sudo -S apt-get install -y xclip xsel', shell=True, check=True)\n"
             "    subprocess.check_call([subprocess.sys.executable, '-m', 'pip', 'install', 'pyperclip'])\n"
             "    import pyperclip\n\n"
         )

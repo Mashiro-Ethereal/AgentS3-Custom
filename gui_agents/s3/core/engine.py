@@ -272,6 +272,27 @@ class LMMEngineAzureOpenAI(LMMEngine):
         self.cost = 0.0
         self.temperature = temperature
 
+        # modify
+        self.total_prompt_tokens = 0
+        self.total_completion_tokens = 0
+        self.total_cached_tokens = 0
+    
+    def reset_usage(self):
+        self.total_prompt_tokens = 0
+        self.total_completion_tokens = 0
+        self.total_cached_tokens = 0
+        self.cost = 0.0
+
+    def get_usage_report(self):
+        return {
+            "prompt_tokens": self.total_prompt_tokens,
+            "completion_tokens": self.total_completion_tokens,
+            "cached_tokens": self.total_cached_tokens,
+            "total_tokens": self.total_prompt_tokens + self.total_completion_tokens,
+            # 计算缓存命中率
+            "cache_hit_rate": (self.total_cached_tokens / self.total_prompt_tokens) if self.total_prompt_tokens > 0 else 0.0,
+        }
+
     @backoff.on_exception(
         backoff.expo, (APIConnectionError, APIError, RateLimitError), max_time=60
     )
@@ -302,10 +323,25 @@ class LMMEngineAzureOpenAI(LMMEngine):
         completion = self.llm_client.chat.completions.create(
             model=self.model,
             messages=messages,
-            max_tokens=max_new_tokens if max_new_tokens else 4096,
+            # max_tokens=max_new_tokens if max_new_tokens else 4096,
+            # max_completion_tokens=max_new_tokens if max_new_tokens else 16384,
+            max_completion_tokens=32768,
             temperature=temp,
+            timeout=600.0,
             **kwargs,
         )
+        # modify 
+        # print(f"\n---------------[DEBUG RAW USAGE]------------------: {completion.usage.model_dump_json(indent=2)}")
+
+
+        self.total_prompt_tokens += completion.usage.prompt_tokens
+        self.total_completion_tokens += completion.usage.completion_tokens
+        details = getattr(completion.usage, 'prompt_tokens_details', None)
+        if details:
+            # 累加 cached_tokens，如果字段不存在则默认为 0
+            cached = getattr(details, 'cached_tokens', 0)
+            self.total_cached_tokens += cached
+
         total_tokens = completion.usage.total_tokens
         self.cost += 0.02 * ((total_tokens + 500) / 1000)
         return completion.choices[0].message.content
