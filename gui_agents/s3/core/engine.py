@@ -82,8 +82,31 @@ class LMMEngineAnthropic(LMMEngine):
         self.model = model
         self.thinking = thinking
         self.api_key = api_key
+        self.base_url = base_url
         self.llm_client = None
         self.temperature = temperature
+        self.cost = 0.0
+
+        # modify
+        self.total_prompt_tokens = 0
+        self.total_completion_tokens = 0
+        self.total_cached_tokens = 0
+
+    def reset_usage(self):
+        self.total_prompt_tokens = 0
+        self.total_completion_tokens = 0
+        self.total_cached_tokens = 0
+        self.cost = 0.0
+
+    def get_usage_report(self):
+        return {
+            "prompt_tokens": self.total_prompt_tokens,
+            "completion_tokens": self.total_completion_tokens,
+            "cached_tokens": self.total_cached_tokens,
+            "total_tokens": self.total_prompt_tokens + self.total_completion_tokens,
+            # 计算缓存命中率
+            "cache_hit_rate": (self.total_cached_tokens / self.total_prompt_tokens) if self.total_prompt_tokens > 0 else 0.0,
+        }
 
     @backoff.on_exception(
         backoff.expo, (APIConnectionError, APIError, RateLimitError), max_time=60
@@ -94,7 +117,11 @@ class LMMEngineAnthropic(LMMEngine):
             raise ValueError(
                 "An API Key needs to be provided in either the api_key parameter or as an environment variable named ANTHROPIC_API_KEY"
             )
-        self.llm_client = Anthropic(api_key=api_key)
+        base_url = self.base_url or os.getenv("ANTHROPIC_BASE_URL")
+        if base_url:
+            self.llm_client = Anthropic(api_key=api_key, base_url=base_url)
+        else:
+            self.llm_client = Anthropic(api_key=api_key)
         # Use the instance temperature if not specified in the call
         temp = self.temperature if temperature is None else temperature
         if self.thinking:
@@ -107,9 +134,9 @@ class LMMEngineAnthropic(LMMEngine):
                 **kwargs,
             )
             thoughts = full_response.content[0].thinking
-            return full_response.content[1].text
-        return (
-            self.llm_client.messages.create(
+            result_text = full_response.content[1].text
+        else:
+            full_response = self.llm_client.messages.create(
                 system=messages[0]["content"][0]["text"],
                 model=self.model,
                 messages=messages[1:],
@@ -117,9 +144,21 @@ class LMMEngineAnthropic(LMMEngine):
                 temperature=temp,
                 **kwargs,
             )
-            .content[0]
-            .text
-        )
+            result_text = full_response.content[0].text
+
+        # modify usage tracking
+        usage = getattr(full_response, "usage", None)
+        if usage:
+            input_tokens = getattr(usage, "input_tokens", 0) or 0
+            output_tokens = getattr(usage, "output_tokens", 0) or 0
+            cache_read = getattr(usage, "cache_read_input_tokens", 0) or 0
+            cache_creation = getattr(usage, "cache_creation_input_tokens", 0) or 0
+            
+            self.total_prompt_tokens += input_tokens + cache_read + cache_creation
+            self.total_completion_tokens += output_tokens
+            self.total_cached_tokens += cache_read
+
+        return result_text
 
     @backoff.on_exception(
         backoff.expo, (APIConnectionError, APIError, RateLimitError), max_time=60
@@ -134,7 +173,11 @@ class LMMEngineAnthropic(LMMEngine):
             raise ValueError(
                 "An API Key needs to be provided in either the api_key parameter or as an environment variable named ANTHROPIC_API_KEY"
             )
-        self.llm_client = Anthropic(api_key=api_key)
+        base_url = self.base_url or os.getenv("ANTHROPIC_BASE_URL")
+        if base_url:
+            self.llm_client = Anthropic(api_key=api_key, base_url=base_url)
+        else:
+            self.llm_client = Anthropic(api_key=api_key)
         full_response = self.llm_client.messages.create(
             system=messages[0]["content"][0]["text"],
             model=self.model,
@@ -144,12 +187,24 @@ class LMMEngineAnthropic(LMMEngine):
             **kwargs,
         )
 
+        # modify usage tracking
+        usage = getattr(full_response, "usage", None)
+        if usage:
+            input_tokens = getattr(usage, "input_tokens", 0) or 0
+            output_tokens = getattr(usage, "output_tokens", 0) or 0
+            cache_read = getattr(usage, "cache_read_input_tokens", 0) or 0
+            cache_creation = getattr(usage, "cache_creation_input_tokens", 0) or 0
+            
+            self.total_prompt_tokens += input_tokens + cache_read + cache_creation
+            self.total_completion_tokens += output_tokens
+            self.total_cached_tokens += cache_read
+
         thoughts = full_response.content[0].thinking
         answer = full_response.content[1].text
-        full_response = (
+        response_text = (
             f"<thoughts>\n{thoughts}\n</thoughts>\n\n<answer>\n{answer}\n</answer>\n"
         )
-        return full_response
+        return response_text
 
 
 class LMMEngineGemini(LMMEngine):
